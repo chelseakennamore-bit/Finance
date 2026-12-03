@@ -7,7 +7,7 @@ import { parseClampedNumber } from '../../lib/validate';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { RemoveButton, TextCell } from '../ui/EditableCell';
-import type { BonusMode, Scenario } from '../../lib/types';
+import { EXPENSE_KIND_LABELS, type BonusMode, type Scenario } from '../../lib/types';
 import type { ScenarioCalc } from '../../lib/derive';
 
 type View = 'simple' | 'itemized';
@@ -366,6 +366,7 @@ export function ScenarioPlanner() {
             <thead>
               <tr>
                 <th className="text-left text-[11px] uppercase text-muted p-2.5">Category</th>
+                <th className="text-left text-[11px] uppercase text-muted p-2.5">Type</th>
                 <th className="text-right text-[11px] uppercase text-muted p-2.5">Current / mo</th>
                 <th className="text-right text-[11px] uppercase text-muted p-2.5">Scenario / mo</th>
               </tr>
@@ -376,6 +377,7 @@ export function ScenarioPlanner() {
                 return (
                   <tr key={x.id}>
                     <td className="p-2 px-2.5 text-sm border-b border-rowborder">{x.category}</td>
+                    <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">{EXPENSE_KIND_LABELS[x.kind ?? 'expense']}</td>
                     <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(x.monthly)}</td>
                     <td className="p-2 px-2.5 text-right border-b border-rowborder">
                       <input
@@ -393,7 +395,9 @@ export function ScenarioPlanner() {
                 );
               })}
               <tr>
-                <td className="p-2 px-2.5 text-sm font-bold">Total</td>
+                <td className="p-2 px-2.5 text-sm font-bold" colSpan={2}>
+                  Total
+                </td>
                 <td className="p-2 px-2.5 text-right font-mono text-sm font-bold text-muted">
                   {fmt(expenses.reduce((sum, x) => sum + x.monthly, 0))}
                 </td>

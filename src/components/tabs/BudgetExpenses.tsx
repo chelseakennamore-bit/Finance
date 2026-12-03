@@ -69,6 +69,13 @@ export function BudgetExpenses() {
     return totals;
   }, [expenses]);
 
+  const [typeFilter, setTypeFilter] = useState<ExpenseKind | 'all'>('all');
+  const visibleExpenses = useMemo(
+    () => (typeFilter === 'all' ? expenses : expenses.filter((x) => (x.kind ?? 'expense') === typeFilter)),
+    [expenses, typeFilter]
+  );
+  const visibleTotalKinds = typeFilter === 'all' ? EXPENSE_KINDS : [typeFilter];
+
   const [actualsMonth, setActualsMonth] = useState(currentMonth());
   const [draftActuals, setDraftActuals] = useState<Record<string, number>>({});
 
@@ -159,10 +166,30 @@ export function BudgetExpenses() {
             Import CSV
             <input type="file" accept=".csv" onChange={handleImport} className="hidden" />
           </label>
-          <Button variant="primary" onClick={addExpense}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              addExpense();
+              // A new category always starts as 'expense' — switch back to "All" so it isn't
+              // created invisibly under a different active filter.
+              setTypeFilter('all');
+            }}
+          >
             + Add category
           </Button>
         </div>
+      </div>
+
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs text-muted">Filter by type:</span>
+        <Button variant={typeFilter === 'all' ? 'primary' : undefined} onClick={() => setTypeFilter('all')}>
+          All
+        </Button>
+        {EXPENSE_KINDS.map((k) => (
+          <Button key={k} variant={typeFilter === k ? 'primary' : undefined} onClick={() => setTypeFilter(k)}>
+            {EXPENSE_KIND_LABELS[k]}
+          </Button>
+        ))}
       </div>
 
       <Card className="px-4 py-2">
@@ -178,7 +205,14 @@ export function BudgetExpenses() {
             </tr>
           </thead>
           <tbody>
-            {expenses.map((x) => (
+            {visibleExpenses.length === 0 && (
+              <tr>
+                <td colSpan={6} className="p-3 text-center text-sm text-subtle">
+                  No {typeFilter === 'all' ? '' : EXPENSE_KIND_LABELS[typeFilter].toLowerCase() + ' '}categories yet.
+                </td>
+              </tr>
+            )}
+            {visibleExpenses.map((x) => (
               <tr key={x.id}>
                 <td className="p-1.5 px-2.5 border-b border-rowborder">
                   <TextCell value={x.category} onChange={(v) => updateExpense(x.id, 'category', v)} fallback="Uncategorized" />
@@ -208,8 +242,8 @@ export function BudgetExpenses() {
                 </td>
               </tr>
             ))}
-            {EXPENSE_KINDS.map((k, i) => {
-              const isLast = i === EXPENSE_KINDS.length - 1;
+            {visibleTotalKinds.map((k, i) => {
+              const isLast = i === visibleTotalKinds.length - 1;
               const muted = k !== 'expense';
               const borderCls = isLast ? '' : 'border-b border-rowborder';
               return (
