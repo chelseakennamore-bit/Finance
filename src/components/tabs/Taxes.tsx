@@ -1,21 +1,49 @@
 import { useMemo } from 'react';
+import type { ChangeEvent } from 'react';
 import { useFinanceStore } from '../../store/financeStore';
-import { computeHousehold } from '../../lib/derive';
+import { computeHousehold, computeWithholdingTracker } from '../../lib/derive';
 import { ADDL_MED_THRESH } from '../../lib/taxCalc';
-import { fmt, fmtPct } from '../../lib/format';
+import { fmt, fmtPct, fmtSigned } from '../../lib/format';
+import { parseClampedNumber } from '../../lib/validate';
 import { Card } from '../ui/Card';
+import { Button } from '../ui/Button';
+import { NumberCell, RemoveButton } from '../ui/EditableCell';
+
+const POSITIVE_COLOR = 'oklch(46% 0.1 145)';
+const NEGATIVE_COLOR = 'oklch(50% 0.16 25)';
 
 export function Taxes() {
   const people = useFinanceStore((s) => s.people);
   const filingStatus = useFinanceStore((s) => s.filingStatus);
   const stateTaxRate = useFinanceStore((s) => s.stateTaxRate);
   const taxState = useFinanceStore((s) => s.taxState);
+  const withholdingEntries = useFinanceStore((s) => s.withholdingEntries);
+  const payPeriodsPerYear = useFinanceStore((s) => s.payPeriodsPerYear);
+  const addWithholdingEntry = useFinanceStore((s) => s.addWithholdingEntry);
+  const updateWithholdingEntry = useFinanceStore((s) => s.updateWithholdingEntry);
+  const removeWithholdingEntry = useFinanceStore((s) => s.removeWithholdingEntry);
+  const setPayPeriodsPerYear = useFinanceStore((s) => s.setPayPeriodsPerYear);
 
   const household = useMemo(
     () => computeHousehold(people, filingStatus, stateTaxRate, taxState),
     [people, filingStatus, stateTaxRate, taxState]
   );
   const addlMedThresholdFmt = fmt(ADDL_MED_THRESH[filingStatus]);
+
+  const tracker = useMemo(
+    () => computeWithholdingTracker(withholdingEntries, payPeriodsPerYear, household.federalTaxAnnual, household.stateTaxAnnual),
+    [withholdingEntries, payPeriodsPerYear, household.federalTaxAnnual, household.stateTaxAnnual]
+  );
+  const sortedWithholdingEntries = useMemo(
+    () => [...withholdingEntries].sort((a, b) => a.date.localeCompare(b.date)),
+    [withholdingEntries]
+  );
+  const combinedVerdict =
+    tracker.checksLogged === 0
+      ? ''
+      : tracker.projectedCombinedDelta >= 0
+        ? `On pace for an estimated combined refund of ${fmt(tracker.projectedCombinedDelta)}`
+        : `On pace to owe an estimated combined ${fmt(Math.abs(tracker.projectedCombinedDelta))}`;
 
   return (
     <div className="flex flex-col gap-5">
@@ -133,6 +161,128 @@ export function Taxes() {
           : 'State tax is a simplified flat rate, not real bracket math.'}{' '}
         Excludes credits. Additional Medicare threshold for {filingStatus}: {addlMedThresholdFmt}.
       </p>
+
+      <div>
+        <h2 className="text-lg font-bold m-0">Withholding tracker</h2>
+        <p className="text-sm text-muted mt-1 mb-0">
+          Log the federal/state withholding from each pay stub to see if you're on pace with the estimated liability
+          above. Not exact — just a pace check to review against your actual return.
+        </p>
+      </div>
+
+      <Card className="px-4 py-2">
+        <div className="flex justify-end items-center gap-2 pt-3.5 pb-1.5 px-2.5">
+          <label className="text-xs text-muted">Pay periods per year</label>
+          <input
+            type="number"
+            value={payPeriodsPerYear}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setPayPeriodsPerYear(parseClampedNumber(e.target.value))}
+            className="w-[70px] text-right border border-inputborder rounded-md px-2 py-1 text-sm font-mono"
+          />
+        </div>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className="text-left text-[11px] uppercase text-muted p-2.5">Check date</th>
+              <th className="text-right text-[11px] uppercase text-muted p-2.5">Federal withheld</th>
+              <th className="text-right text-[11px] uppercase text-muted p-2.5">State withheld</th>
+              <th className="p-2.5" />
+            </tr>
+          </thead>
+          <tbody>
+            {sortedWithholdingEntries.map((w) => (
+              <tr key={w.id}>
+                <td className="p-1.5 px-2.5 border-b border-rowborder">
+                  <input
+                    type="date"
+                    value={w.date}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => updateWithholdingEntry(w.id, 'date', e.target.value)}
+                    className="border border-inputborder rounded-md px-2 py-1 text-sm"
+                  />
+                </td>
+                <td className="p-1.5 px-2.5 text-right border-b border-rowborder">
+                  <NumberCell value={w.federal} onChange={(v) => updateWithholdingEntry(w.id, 'federal', v)} />
+                </td>
+                <td className="p-1.5 px-2.5 text-right border-b border-rowborder">
+                  <NumberCell value={w.state} onChange={(v) => updateWithholdingEntry(w.id, 'state', v)} />
+                </td>
+                <td className="p-1.5 px-2.5 text-right border-b border-rowborder">
+                  <RemoveButton onClick={() => removeWithholdingEntry(w.id)} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="p-2.5">
+          <Button onClick={addWithholdingEntry}>Add paycheck</Button>
+        </div>
+      </Card>
+
+      {tracker.checksLogged === 0 ? (
+        <p className="text-xs text-subtle m-0">Add at least one paycheck above to see a pace projection.</p>
+      ) : (
+        <>
+          <Card className="px-4 py-2">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th className="text-left text-[11px] uppercase text-muted p-2.5" />
+                  <th className="text-right text-[11px] uppercase text-muted p-2.5">Federal</th>
+                  <th className="text-right text-[11px] uppercase text-muted p-2.5">State</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="p-2 px-2.5 text-sm border-b border-rowborder">Withheld so far ({tracker.checksLogged} checks)</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm border-b border-rowborder">{fmt(tracker.cumulativeFederal)}</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm border-b border-rowborder">{fmt(tracker.cumulativeState)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">Expected by now, at this pace</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(tracker.expectedFederalToDate)}</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(tracker.expectedStateToDate)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 px-2.5 text-sm font-bold border-b border-rowborder">Projected full-year withholding</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(tracker.projectedFederal)}</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(tracker.projectedState)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 px-2.5 text-sm text-muted border-b border-border">Estimated annual liability</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-border">{fmt(household.federalTaxAnnual)}</td>
+                  <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-border">{fmt(household.stateTaxAnnual)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 px-2.5 text-[15px] font-bold">Projected refund / (owe)</td>
+                  <td
+                    className="p-2 px-2.5 text-right font-mono text-[15px] font-bold"
+                    style={{ color: tracker.projectedFederalDelta >= 0 ? POSITIVE_COLOR : NEGATIVE_COLOR }}
+                  >
+                    {fmtSigned(tracker.projectedFederalDelta)}
+                  </td>
+                  <td
+                    className="p-2 px-2.5 text-right font-mono text-[15px] font-bold"
+                    style={{ color: tracker.projectedStateDelta >= 0 ? POSITIVE_COLOR : NEGATIVE_COLOR }}
+                  >
+                    {fmtSigned(tracker.projectedStateDelta)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </Card>
+
+          <div
+            className="rounded-[10px] px-6 py-5 text-[15px] font-semibold"
+            style={{ background: 'oklch(24% 0.02 50)', color: 'oklch(94% 0.012 75)' }}
+          >
+            {combinedVerdict}
+          </div>
+          <p className="text-xs text-subtle m-0">
+            Projection assumes withholding stays level across the rest of the year's paychecks — it's a pace check,
+            not a filing estimate. Compare it against your actual pay stub and year-to-date withholding totals.
+          </p>
+        </>
+      )}
     </div>
   );
 }

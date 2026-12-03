@@ -116,6 +116,15 @@ export interface MonthlyActual {
   entries: MonthlyActualEntry[];
 }
 
+/** One logged paycheck's actual federal/state income tax withholding, from the pay stub. */
+export interface WithholdingEntry {
+  id: number;
+  /** YYYY-MM-DD */
+  date: string;
+  federal: number;
+  state: number;
+}
+
 export interface BackupData {
   filingStatus: FilingStatus;
   stateTaxRate: number;
@@ -130,6 +139,10 @@ export interface BackupData {
   savedScenarios: SavedScenario[];
   netWorthHistory: NetWorthSnapshot[];
   monthlyActuals: MonthlyActual[];
+  withholdingEntries: WithholdingEntry[];
+  /** Assumed pay periods per year for the withholding tracker's pace projection (e.g. 26 for
+   * biweekly, 24 for semi-monthly, 12 for monthly). */
+  payPeriodsPerYear: number;
   emergencyFundTargetMonths: number;
   emergencyFundIncludedInvestmentIds: number[];
   debtStrategy: DebtStrategy;

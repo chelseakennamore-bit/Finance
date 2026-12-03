@@ -1,4 +1,4 @@
-import type { BonusMode, FilingStatus, Person, Scenario } from './types';
+import type { BonusMode, FilingStatus, Person, Scenario, WithholdingEntry } from './types';
 import { STD_DED, marginalTax, baseFica, addlMedicare } from './taxCalc';
 import { computeAlabamaTax, type AlTaxResult } from './stateTax';
 
@@ -235,6 +235,61 @@ export function computeScenario(sc: Scenario, expensesMonthlyOverride?: number):
     cashFlowAnnualBeforeBonus: recurring.netAnnual - expensesAnnual,
     cashFlowAnnual: withBonus.netAnnual - expensesAnnual,
     cashFlowBiweekly: netBiweekly - expensesAnnual / 26,
+  };
+}
+
+export interface WithholdingTracker {
+  checksLogged: number;
+  cumulativeFederal: number;
+  cumulativeState: number;
+  /** What federal/state withholding should total by now, pacing the annual liability evenly
+   * across payPeriodsPerYear and scaling by how many checks have been logged. */
+  expectedFederalToDate: number;
+  expectedStateToDate: number;
+  federalVariance: number;
+  stateVariance: number;
+  /** Full-year projection: this year's logged withholding rate, extended to a full year. Falls
+   * back to the liability estimate itself (zero projected delta) until anything is logged. */
+  projectedFederal: number;
+  projectedState: number;
+  /** Positive = projected refund, negative = projected amount owed. */
+  projectedFederalDelta: number;
+  projectedStateDelta: number;
+  projectedCombinedDelta: number;
+}
+
+/** Not meant to be exact — a rough pace check against pay-stub withholding so you can see
+ * whether you're tracking toward a refund or a bill before the year is over. */
+export function computeWithholdingTracker(
+  entries: WithholdingEntry[],
+  payPeriodsPerYear: number,
+  annualFederalLiability: number,
+  annualStateLiability: number
+): WithholdingTracker {
+  const periods = payPeriodsPerYear > 0 ? payPeriodsPerYear : 26;
+  const checksLogged = entries.length;
+  const cumulativeFederal = entries.reduce((sum, e) => sum + (e.federal || 0), 0);
+  const cumulativeState = entries.reduce((sum, e) => sum + (e.state || 0), 0);
+  const expectedFederalToDate = (annualFederalLiability / periods) * checksLogged;
+  const expectedStateToDate = (annualStateLiability / periods) * checksLogged;
+  const projectedFederal = checksLogged > 0 ? (cumulativeFederal / checksLogged) * periods : annualFederalLiability;
+  const projectedState = checksLogged > 0 ? (cumulativeState / checksLogged) * periods : annualStateLiability;
+  const projectedFederalDelta = projectedFederal - annualFederalLiability;
+  const projectedStateDelta = projectedState - annualStateLiability;
+
+  return {
+    checksLogged,
+    cumulativeFederal,
+    cumulativeState,
+    expectedFederalToDate,
+    expectedStateToDate,
+    federalVariance: cumulativeFederal - expectedFederalToDate,
+    stateVariance: cumulativeState - expectedStateToDate,
+    projectedFederal,
+    projectedState,
+    projectedFederalDelta,
+    projectedStateDelta,
+    projectedCombinedDelta: projectedFederalDelta + projectedStateDelta,
   };
 }
 
