@@ -123,6 +123,9 @@ export interface WithholdingEntry {
   date: string;
   federal: number;
   state: number;
+  /** Which partner this paycheck belongs to. Undefined means unassigned — it still counts
+   * toward the household total, but won't appear in the per-partner breakdown. */
+  personId?: number;
 }
 
 export interface BackupData {

@@ -238,7 +238,7 @@ export function computeScenario(sc: Scenario, expensesMonthlyOverride?: number):
   };
 }
 
-export interface WithholdingTracker {
+export interface WithholdingPace {
   checksLogged: number;
   cumulativeFederal: number;
   cumulativeState: number;
@@ -258,15 +258,22 @@ export interface WithholdingTracker {
   projectedCombinedDelta: number;
 }
 
-/** Not meant to be exact — a rough pace check against pay-stub withholding so you can see
- * whether you're tracking toward a refund or a bill before the year is over. */
-export function computeWithholdingTracker(
-  entries: WithholdingEntry[],
-  payPeriodsPerYear: number,
-  annualFederalLiability: number,
-  annualStateLiability: number
-): WithholdingTracker {
-  const periods = payPeriodsPerYear > 0 ? payPeriodsPerYear : 26;
+export interface PersonWithholdingTracker extends WithholdingPace {
+  personId: number;
+  name: string;
+  /** This partner's allocated share of the household's annual liability, by gross-income share. */
+  federalLiability: number;
+  stateLiability: number;
+}
+
+export interface WithholdingTracker extends WithholdingPace {
+  byPerson: PersonWithholdingTracker[];
+  /** Logged checks with no (or a stale) personId — still counted in the totals above, but
+   * absent from byPerson. */
+  unassignedCount: number;
+}
+
+function withholdingPace(entries: WithholdingEntry[], periods: number, annualFederalLiability: number, annualStateLiability: number): WithholdingPace {
   const checksLogged = entries.length;
   const cumulativeFederal = entries.reduce((sum, e) => sum + (e.federal || 0), 0);
   const cumulativeState = entries.reduce((sum, e) => sum + (e.state || 0), 0);
@@ -291,6 +298,78 @@ export function computeWithholdingTracker(
     projectedStateDelta,
     projectedCombinedDelta: projectedFederalDelta + projectedStateDelta,
   };
+}
+
+/** Not meant to be exact — a rough pace check against pay-stub withholding so you can see
+ * whether you're tracking toward a refund or a bill before the year is over. Each partner's
+ * share of the combined liability is allocated by gross-income share, same as the household's
+ * other per-partner tax allocations (PersonCalc.allocTax). */
+export function computeWithholdingTracker(
+  entries: WithholdingEntry[],
+  payPeriodsPerYear: number,
+  annualFederalLiability: number,
+  annualStateLiability: number,
+  people: PersonCalc[] = [],
+  totalGrossAnnual = 0
+): WithholdingTracker {
+  const periods = payPeriodsPerYear > 0 ? payPeriodsPerYear : 26;
+
+  // A single-earner household has no ambiguity, so every entry counts as theirs regardless of
+  // tagging — no need to make a one-person household tag anything.
+  const byPerson: PersonWithholdingTracker[] = people.map((p) => {
+    const share = totalGrossAnnual ? p.grossWithBonus / totalGrossAnnual : 1 / people.length;
+    const federalLiability = annualFederalLiability * share;
+    const stateLiability = annualStateLiability * share;
+    const subset = people.length === 1 ? entries : entries.filter((e) => e.personId === p.id);
+    return {
+      personId: p.id,
+      name: p.name,
+      federalLiability,
+      stateLiability,
+      ...withholdingPace(subset, periods, federalLiability, stateLiability),
+    };
+  });
+
+  const unassigned = people.length === 1 ? [] : entries.filter((e) => !people.some((p) => p.id === e.personId));
+  const unassignedCount = unassigned.length;
+
+  // With 2+ partners, each has their own paycheck cadence, so the household's combined pace is
+  // the SUM of each partner's own correctly-paced figures — not a pooled recompute against a
+  // single `periods`, which would conflate two separate income streams into one. Unassigned
+  // entries count toward "withheld so far" (and, at face value, toward the projection, so a
+  // projection never reads as less than what's already been withheld) but can't be paced
+  // without knowing whose cadence/liability they belong to.
+  let combined: WithholdingPace;
+  if (people.length > 0) {
+    const unassignedFederal = unassigned.reduce((sum, e) => sum + (e.federal || 0), 0);
+    const unassignedState = unassigned.reduce((sum, e) => sum + (e.state || 0), 0);
+    const cumulativeFederal = byPerson.reduce((sum, p) => sum + p.cumulativeFederal, 0) + unassignedFederal;
+    const cumulativeState = byPerson.reduce((sum, p) => sum + p.cumulativeState, 0) + unassignedState;
+    const expectedFederalToDate = byPerson.reduce((sum, p) => sum + p.expectedFederalToDate, 0);
+    const expectedStateToDate = byPerson.reduce((sum, p) => sum + p.expectedStateToDate, 0);
+    const projectedFederal = byPerson.reduce((sum, p) => sum + p.projectedFederal, 0) + unassignedFederal;
+    const projectedState = byPerson.reduce((sum, p) => sum + p.projectedState, 0) + unassignedState;
+    const projectedFederalDelta = projectedFederal - annualFederalLiability;
+    const projectedStateDelta = projectedState - annualStateLiability;
+    combined = {
+      checksLogged: entries.length,
+      cumulativeFederal,
+      cumulativeState,
+      expectedFederalToDate,
+      expectedStateToDate,
+      federalVariance: cumulativeFederal - expectedFederalToDate,
+      stateVariance: cumulativeState - expectedStateToDate,
+      projectedFederal,
+      projectedState,
+      projectedFederalDelta,
+      projectedStateDelta,
+      projectedCombinedDelta: projectedFederalDelta + projectedStateDelta,
+    };
+  } else {
+    combined = withholdingPace(entries, periods, annualFederalLiability, annualStateLiability);
+  }
+
+  return { ...combined, byPerson, unassignedCount };
 }
 
 export interface GoalProjection {
