@@ -8,7 +8,7 @@ import { parseClampedNumber } from '../../lib/validate';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { NumberCell, RemoveButton, TextCell } from '../ui/EditableCell';
-import type { Expense, MonthlyActual } from '../../lib/types';
+import type { Expense, ExpenseKind, MonthlyActual } from '../../lib/types';
 
 function currentMonth(): string {
   return new Date().toISOString().slice(0, 7);
@@ -62,8 +62,14 @@ export function BudgetExpenses() {
     () => computeHousehold(people, filingStatus, stateTaxRate, taxState),
     [people, filingStatus, stateTaxRate, taxState]
   );
-  const totalMonthlyExpenses = useMemo(() => expenses.reduce((sum, x) => sum + x.monthly, 0), [expenses]);
+  const totalMonthlyAll = useMemo(() => expenses.reduce((sum, x) => sum + x.monthly, 0), [expenses]);
+  const totalMonthlyExpenses = useMemo(
+    () => expenses.filter((x) => (x.kind ?? 'expense') === 'expense').reduce((sum, x) => sum + x.monthly, 0),
+    [expenses]
+  );
+  const totalMonthlySavings = totalMonthlyAll - totalMonthlyExpenses;
   const totalAnnualExpenses = totalMonthlyExpenses * 12;
+  const totalAnnualSavings = totalMonthlySavings * 12;
 
   const [actualsMonth, setActualsMonth] = useState(currentMonth());
   const [draftActuals, setDraftActuals] = useState<Record<string, number>>({});
@@ -92,8 +98,11 @@ export function BudgetExpenses() {
       [
         { key: 'category', label: 'Category' },
         { key: 'monthly', label: 'Monthly', numeric: true },
+        { key: 'kind', label: 'Type' },
       ],
-      (rows) => setExpenses(rows)
+      // A CSV from before the Type column existed leaves `kind` blank — normalize that (and
+      // anything else unrecognized) to 'expense' rather than storing a stray empty string.
+      (rows) => setExpenses(rows.map((r) => ({ ...r, kind: r.kind === 'savings' ? 'savings' : 'expense' })))
     );
     e.target.value = '';
   };
@@ -103,15 +112,23 @@ export function BudgetExpenses() {
       <div className="flex justify-between items-end flex-wrap gap-3">
         <div>
           <h1 className="text-[26px] font-bold m-0">Budget &amp; Expenses</h1>
-          <p className="text-sm text-muted mt-1 mb-0">Editable monthly expense categories.</p>
+          <p className="text-sm text-muted mt-1 mb-0">
+            Editable monthly expense categories. Tag slush funds and pay-yourself lines as "Savings / goal" so they're
+            tracked separately from true spending.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button
             onClick={() =>
-              exportCSV('expenses.csv', expenses, [
-                { key: 'category', label: 'Category' },
-                { key: 'monthly', label: 'Monthly' },
-              ])
+              exportCSV(
+                'expenses.csv',
+                expenses.map((x) => ({ ...x, kind: x.kind ?? 'expense' })),
+                [
+                  { key: 'category', label: 'Category' },
+                  { key: 'monthly', label: 'Monthly' },
+                  { key: 'kind', label: 'Type' },
+                ]
+              )
             }
           >
             Export CSV
@@ -121,12 +138,14 @@ export function BudgetExpenses() {
               exportCSV(
                 'expenses-template.csv',
                 [
-                  { id: 0, category: 'Rent', monthly: 2000 },
-                  { id: 0, category: 'Groceries', monthly: 600 },
+                  { id: 0, category: 'Rent', monthly: 2000, kind: 'expense' as ExpenseKind },
+                  { id: 0, category: 'Groceries', monthly: 600, kind: 'expense' as ExpenseKind },
+                  { id: 0, category: 'Vacation fund', monthly: 150, kind: 'savings' as ExpenseKind },
                 ],
                 [
                   { key: 'category', label: 'Category' },
                   { key: 'monthly', label: 'Monthly' },
+                  { key: 'kind', label: 'Type' },
                 ]
               )
             }
@@ -148,6 +167,7 @@ export function BudgetExpenses() {
           <thead>
             <tr>
               <th className="text-left text-[11px] uppercase text-muted p-2.5">Category</th>
+              <th className="text-left text-[11px] uppercase text-muted p-2.5">Type</th>
               <th className="text-right text-[11px] uppercase text-muted p-2.5">Monthly</th>
               <th className="text-right text-[11px] uppercase text-muted p-2.5">Annual</th>
               <th className="text-right text-[11px] uppercase text-muted p-2.5">% of net</th>
@@ -159,6 +179,16 @@ export function BudgetExpenses() {
               <tr key={x.id}>
                 <td className="p-1.5 px-2.5 border-b border-rowborder">
                   <TextCell value={x.category} onChange={(v) => updateExpense(x.id, 'category', v)} fallback="Uncategorized" />
+                </td>
+                <td className="p-1.5 px-2.5 border-b border-rowborder">
+                  <select
+                    value={x.kind ?? 'expense'}
+                    onChange={(e: ChangeEvent<HTMLSelectElement>) => updateExpense(x.id, 'kind', e.target.value as ExpenseKind)}
+                    className="border border-inputborder rounded-md px-1.5 py-1 text-sm"
+                  >
+                    <option value="expense">Expense</option>
+                    <option value="savings">Savings / goal</option>
+                  </select>
                 </td>
                 <td className="p-1.5 px-2.5 border-b border-rowborder text-right">
                   <NumberCell value={x.monthly} onChange={(v) => updateExpense(x.id, 'monthly', v)} />
@@ -173,9 +203,20 @@ export function BudgetExpenses() {
               </tr>
             ))}
             <tr>
-              <td className="p-2.5 font-bold text-sm">Total</td>
-              <td className="p-2.5 font-bold text-right font-mono text-sm">{fmt(totalMonthlyExpenses)}</td>
-              <td className="p-2.5 font-bold text-right font-mono text-sm">{fmt(totalAnnualExpenses)}</td>
+              <td className="p-2.5 font-bold text-sm border-b border-rowborder" colSpan={2}>
+                Total expenses
+              </td>
+              <td className="p-2.5 font-bold text-right font-mono text-sm border-b border-rowborder">{fmt(totalMonthlyExpenses)}</td>
+              <td className="p-2.5 font-bold text-right font-mono text-sm border-b border-rowborder">{fmt(totalAnnualExpenses)}</td>
+              <td className="p-2.5 border-b border-rowborder" />
+              <td className="p-2.5 border-b border-rowborder" />
+            </tr>
+            <tr>
+              <td className="p-2.5 font-bold text-sm text-muted" colSpan={2}>
+                Total savings / goals
+              </td>
+              <td className="p-2.5 font-bold text-right font-mono text-sm text-muted">{fmt(totalMonthlySavings)}</td>
+              <td className="p-2.5 font-bold text-right font-mono text-sm text-muted">{fmt(totalAnnualSavings)}</td>
               <td className="p-2.5" />
               <td className="p-2.5" />
             </tr>
@@ -244,14 +285,14 @@ export function BudgetExpenses() {
               })}
               <tr>
                 <td className="p-2.5 font-bold text-sm">Total</td>
-                <td className="p-2.5 font-bold text-right font-mono text-sm">{fmt(totalMonthlyExpenses)}</td>
+                <td className="p-2.5 font-bold text-right font-mono text-sm">{fmt(totalMonthlyAll)}</td>
                 <td className="p-2.5 font-bold text-right font-mono text-sm">{fmt(totalActual)}</td>
                 <td
                   className={`p-2.5 font-bold text-right font-mono text-sm ${
-                    totalMonthlyExpenses - totalActual >= 0 ? 'text-positive-text' : 'text-negative'
+                    totalMonthlyAll - totalActual >= 0 ? 'text-positive-text' : 'text-negative'
                   }`}
                 >
-                  {fmtSigned(totalMonthlyExpenses - totalActual)}
+                  {fmtSigned(totalMonthlyAll - totalActual)}
                 </td>
               </tr>
             </tbody>
@@ -278,7 +319,7 @@ export function BudgetExpenses() {
                 .sort((a, b) => b.month.localeCompare(a.month))
                 .map((m) => {
                   const total = m.entries.reduce((sum, e) => sum + e.amount, 0);
-                  const variance = totalMonthlyExpenses - total;
+                  const variance = totalMonthlyAll - total;
                   return (
                     <tr key={m.id}>
                       <td className="py-1.5 px-2.5 text-sm border-b border-rowborder">{monthLabel(m.month)}</td>

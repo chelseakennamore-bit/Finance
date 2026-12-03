@@ -29,10 +29,15 @@ export interface Person {
   payPeriodsPerYear?: number;
 }
 
+export type ExpenseKind = 'expense' | 'savings';
+
 export interface Expense {
   id: number;
   category: string;
   monthly: number;
+  /** 'savings' marks a goal/slush/pay-yourself line item — money that leaves checking each
+   * month but isn't consumption. Undefined means 'expense' (the default). */
+  kind?: ExpenseKind;
 }
 
 export interface Debt {

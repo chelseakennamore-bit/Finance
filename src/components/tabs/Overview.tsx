@@ -29,16 +29,29 @@ export function Overview() {
     () => computeHousehold(people, filingStatus, stateTaxRate, taxState),
     [people, filingStatus, stateTaxRate, taxState]
   );
-  const totalMonthlyExpenses = useMemo(() => expenses.reduce((sum, x) => sum + x.monthly, 0), [expenses]);
+  const totalMonthlyExpenses = useMemo(
+    () => expenses.filter((x) => (x.kind ?? 'expense') === 'expense').reduce((sum, x) => sum + x.monthly, 0),
+    [expenses]
+  );
+  const totalMonthlyBudgetSavings = useMemo(
+    () => expenses.filter((x) => x.kind === 'savings').reduce((sum, x) => sum + x.monthly, 0),
+    [expenses]
+  );
   const totalDebt = useMemo(() => debts.reduce((sum, d) => sum + d.balance, 0), [debts]);
   const totalInvestments = useMemo(() => investments.reduce((sum, v) => sum + v.balance, 0), [investments]);
   const totalAssets = assets.cash + assets.homeValue + assets.vehicles + assets.other + totalInvestments;
   const netWorth = totalAssets - totalDebt;
 
-  const monthlySurplus = household.netMonthlyHousehold - totalMonthlyExpenses;
+  // Cash flow nets out everything that leaves checking each month — true expenses AND
+  // savings/goal line items — so the headline number doesn't change just because something got
+  // tagged "savings" instead of "expense". The tag only changes how the pieces are labeled.
+  const monthlySurplus = household.netMonthlyHousehold - totalMonthlyExpenses - totalMonthlyBudgetSavings;
   const cashFlowColor = monthlySurplus >= 0 ? 'oklch(46% 0.1 145)' : 'oklch(50% 0.16 25)';
   const pctExpensesBar = household.netMonthlyHousehold ? Math.min(100, (totalMonthlyExpenses / household.netMonthlyHousehold) * 100) : 0;
-  const pctLeftoverBar = Math.max(0, 100 - pctExpensesBar);
+  const pctSavingsBar = household.netMonthlyHousehold
+    ? Math.min(100 - pctExpensesBar, (totalMonthlyBudgetSavings / household.netMonthlyHousehold) * 100)
+    : 0;
+  const pctLeftoverBar = Math.max(0, 100 - pctExpensesBar - pctSavingsBar);
 
   const emergencyFundInvestmentTotal = useMemo(
     () => investments.filter((v) => emergencyFundIncludedInvestmentIds.includes(v.id)).reduce((sum, v) => sum + v.balance, 0),
@@ -50,6 +63,7 @@ export function Overview() {
   const debtToIncomePct = household.netMonthlyHousehold ? (totalMinPayments / household.netMonthlyHousehold) * 100 : 0;
   const highestApr = useMemo(() => debts.reduce((max, d) => (d.balance > 0 ? Math.max(max, d.apr) : max), 0), [debts]);
   const monthlyInvestmentContribution = useMemo(() => investments.reduce((sum, v) => sum + v.contribution, 0), [investments]);
+  const monthlySavingsContribution = monthlyInvestmentContribution + totalMonthlyBudgetSavings;
 
   const netWorthDelta = useMemo(() => {
     const sorted = [...netWorthHistory].sort((a, b) => a.date.localeCompare(b.date));
@@ -67,10 +81,10 @@ export function Overview() {
         totalDebt,
         debtToIncomePct,
         highestApr,
-        monthlyInvestmentContribution,
+        monthlyInvestmentContribution: monthlySavingsContribution,
         netWorthDelta,
       }),
-    [monthlySurplus, household.netMonthlyHousehold, emergencyMonths, emergencyFundTargetMonths, totalDebt, debtToIncomePct, highestApr, monthlyInvestmentContribution, netWorthDelta]
+    [monthlySurplus, household.netMonthlyHousehold, emergencyMonths, emergencyFundTargetMonths, totalDebt, debtToIncomePct, highestApr, monthlySavingsContribution, netWorthDelta]
   );
 
   return (
@@ -118,10 +132,12 @@ export function Overview() {
         <div className="text-[13px] font-semibold mb-3">Monthly cash flow allocation</div>
         <div className="flex w-full h-3.5 rounded-full overflow-hidden" style={{ background: 'oklch(92% 0.008 70)' }}>
           <div className="h-3.5" style={{ background: 'oklch(58% 0.1 40)', width: `${pctExpensesBar}%` }} />
+          <div className="h-3.5" style={{ background: 'oklch(62% 0.1 230)', width: `${pctSavingsBar}%` }} />
           <div className="h-3.5" style={{ background: 'oklch(56% 0.09 145)', width: `${pctLeftoverBar}%` }} />
         </div>
         <div className="flex gap-6 mt-2.5 text-xs font-mono text-muted">
           <div>Expenses: {pctExpensesBar.toFixed(0)}%</div>
+          <div>Savings/goals: {pctSavingsBar.toFixed(0)}%</div>
           <div>Remaining: {pctLeftoverBar.toFixed(0)}%</div>
         </div>
       </Card>

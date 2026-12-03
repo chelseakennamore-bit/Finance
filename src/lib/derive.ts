@@ -426,6 +426,8 @@ export function computeFinancialHealth(input: {
   totalDebt: number;
   debtToIncomePct: number;
   highestApr: number;
+  /** Monthly investment contributions plus any budget line items tagged 'savings' (slush funds,
+   * pay-yourself transfers, etc.) — anything building savings, not just retirement accounts. */
   monthlyInvestmentContribution: number;
   /** Most-recent-minus-previous net worth snapshot. Undefined if fewer than 2 are saved — that
    * observation is skipped rather than guessed at. */
@@ -506,14 +508,14 @@ export function computeFinancialHealth(input: {
   const investRatePct = netMonthlyIncome ? (monthlyInvestmentContribution / netMonthlyIncome) * 100 : 0;
   if (investRatePct < 5) {
     observations.push({
-      text: `About ${investRatePct.toFixed(0)}% of take-home pay is going toward investments — consider nudging that up if cash flow allows.`,
+      text: `About ${investRatePct.toFixed(0)}% of take-home pay is going toward savings/investments — consider nudging that up if cash flow allows.`,
       tone: 'neutral',
     });
   } else if (investRatePct < 15) {
-    observations.push({ text: `Investing about ${investRatePct.toFixed(0)}% of take-home pay.`, tone: 'neutral' });
+    observations.push({ text: `Saving/investing about ${investRatePct.toFixed(0)}% of take-home pay.`, tone: 'neutral' });
   } else {
     score += 1;
-    observations.push({ text: `Strong savings rate — about ${investRatePct.toFixed(0)}% of take-home pay going toward investments.`, tone: 'positive' });
+    observations.push({ text: `Strong savings rate — about ${investRatePct.toFixed(0)}% of take-home pay going toward savings/investments.`, tone: 'positive' });
   }
 
   // Net worth trend (only if there's history to compare)
