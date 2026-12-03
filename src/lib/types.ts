@@ -29,14 +29,24 @@ export interface Person {
   payPeriodsPerYear?: number;
 }
 
-export type ExpenseKind = 'expense' | 'savings';
+export type ExpenseKind = 'expense' | 'savings' | 'play' | 'slush';
+
+/** Display order and labels for the four budget-line-item types. */
+export const EXPENSE_KINDS: ExpenseKind[] = ['expense', 'savings', 'play', 'slush'];
+export const EXPENSE_KIND_LABELS: Record<ExpenseKind, string> = {
+  expense: 'Expense',
+  savings: 'Savings / goal',
+  play: 'Play / fun money',
+  slush: 'Slush / buffer',
+};
 
 export interface Expense {
   id: number;
   category: string;
   monthly: number;
-  /** 'savings' marks a goal/slush/pay-yourself line item — money that leaves checking each
-   * month but isn't consumption. Undefined means 'expense' (the default). */
+  /** Anything other than 'expense' marks money that leaves checking each month but isn't true
+   * consumption — a goal (savings), discretionary fun money (play), or a flexible reserve
+   * (slush). Undefined means 'expense' (the default). */
   kind?: ExpenseKind;
 }
 

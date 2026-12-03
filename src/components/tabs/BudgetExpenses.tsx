@@ -8,7 +8,7 @@ import { parseClampedNumber } from '../../lib/validate';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { NumberCell, RemoveButton, TextCell } from '../ui/EditableCell';
-import type { Expense, ExpenseKind, MonthlyActual } from '../../lib/types';
+import { EXPENSE_KINDS, EXPENSE_KIND_LABELS, type Expense, type ExpenseKind, type MonthlyActual } from '../../lib/types';
 
 function currentMonth(): string {
   return new Date().toISOString().slice(0, 7);
@@ -63,13 +63,11 @@ export function BudgetExpenses() {
     [people, filingStatus, stateTaxRate, taxState]
   );
   const totalMonthlyAll = useMemo(() => expenses.reduce((sum, x) => sum + x.monthly, 0), [expenses]);
-  const totalMonthlyExpenses = useMemo(
-    () => expenses.filter((x) => (x.kind ?? 'expense') === 'expense').reduce((sum, x) => sum + x.monthly, 0),
-    [expenses]
-  );
-  const totalMonthlySavings = totalMonthlyAll - totalMonthlyExpenses;
-  const totalAnnualExpenses = totalMonthlyExpenses * 12;
-  const totalAnnualSavings = totalMonthlySavings * 12;
+  const totalsByKind = useMemo(() => {
+    const totals: Record<ExpenseKind, number> = { expense: 0, savings: 0, play: 0, slush: 0 };
+    for (const x of expenses) totals[x.kind ?? 'expense'] += x.monthly;
+    return totals;
+  }, [expenses]);
 
   const [actualsMonth, setActualsMonth] = useState(currentMonth());
   const [draftActuals, setDraftActuals] = useState<Record<string, number>>({});
@@ -102,7 +100,10 @@ export function BudgetExpenses() {
       ],
       // A CSV from before the Type column existed leaves `kind` blank — normalize that (and
       // anything else unrecognized) to 'expense' rather than storing a stray empty string.
-      (rows) => setExpenses(rows.map((r) => ({ ...r, kind: r.kind === 'savings' ? 'savings' : 'expense' })))
+      (rows) =>
+        setExpenses(
+          rows.map((r) => ({ ...r, kind: EXPENSE_KINDS.includes(r.kind as ExpenseKind) ? r.kind : 'expense' }))
+        )
     );
     e.target.value = '';
   };
@@ -113,8 +114,8 @@ export function BudgetExpenses() {
         <div>
           <h1 className="text-[26px] font-bold m-0">Budget &amp; Expenses</h1>
           <p className="text-sm text-muted mt-1 mb-0">
-            Editable monthly expense categories. Tag slush funds and pay-yourself lines as "Savings / goal" so they're
-            tracked separately from true spending.
+            Editable monthly expense categories. Tag goals, fun money, and buffers by Type so they're tracked
+            separately from true spending.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -141,6 +142,8 @@ export function BudgetExpenses() {
                   { id: 0, category: 'Rent', monthly: 2000, kind: 'expense' as ExpenseKind },
                   { id: 0, category: 'Groceries', monthly: 600, kind: 'expense' as ExpenseKind },
                   { id: 0, category: 'Vacation fund', monthly: 150, kind: 'savings' as ExpenseKind },
+                  { id: 0, category: 'Fun money', monthly: 100, kind: 'play' as ExpenseKind },
+                  { id: 0, category: 'Misc buffer', monthly: 75, kind: 'slush' as ExpenseKind },
                 ],
                 [
                   { key: 'category', label: 'Category' },
@@ -186,8 +189,11 @@ export function BudgetExpenses() {
                     onChange={(e: ChangeEvent<HTMLSelectElement>) => updateExpense(x.id, 'kind', e.target.value as ExpenseKind)}
                     className="border border-inputborder rounded-md px-1.5 py-1 text-sm"
                   >
-                    <option value="expense">Expense</option>
-                    <option value="savings">Savings / goal</option>
+                    {EXPENSE_KINDS.map((k) => (
+                      <option key={k} value={k}>
+                        {EXPENSE_KIND_LABELS[k]}
+                      </option>
+                    ))}
                   </select>
                 </td>
                 <td className="p-1.5 px-2.5 border-b border-rowborder text-right">
@@ -202,24 +208,26 @@ export function BudgetExpenses() {
                 </td>
               </tr>
             ))}
-            <tr>
-              <td className="p-2.5 font-bold text-sm border-b border-rowborder" colSpan={2}>
-                Total expenses
-              </td>
-              <td className="p-2.5 font-bold text-right font-mono text-sm border-b border-rowborder">{fmt(totalMonthlyExpenses)}</td>
-              <td className="p-2.5 font-bold text-right font-mono text-sm border-b border-rowborder">{fmt(totalAnnualExpenses)}</td>
-              <td className="p-2.5 border-b border-rowborder" />
-              <td className="p-2.5 border-b border-rowborder" />
-            </tr>
-            <tr>
-              <td className="p-2.5 font-bold text-sm text-muted" colSpan={2}>
-                Total savings / goals
-              </td>
-              <td className="p-2.5 font-bold text-right font-mono text-sm text-muted">{fmt(totalMonthlySavings)}</td>
-              <td className="p-2.5 font-bold text-right font-mono text-sm text-muted">{fmt(totalAnnualSavings)}</td>
-              <td className="p-2.5" />
-              <td className="p-2.5" />
-            </tr>
+            {EXPENSE_KINDS.map((k, i) => {
+              const isLast = i === EXPENSE_KINDS.length - 1;
+              const muted = k !== 'expense';
+              const borderCls = isLast ? '' : 'border-b border-rowborder';
+              return (
+                <tr key={k}>
+                  <td className={`p-2.5 font-bold text-sm ${muted ? 'text-muted' : ''} ${borderCls}`} colSpan={2}>
+                    Total {EXPENSE_KIND_LABELS[k].toLowerCase()}
+                  </td>
+                  <td className={`p-2.5 font-bold text-right font-mono text-sm ${muted ? 'text-muted' : ''} ${borderCls}`}>
+                    {fmt(totalsByKind[k])}
+                  </td>
+                  <td className={`p-2.5 font-bold text-right font-mono text-sm ${muted ? 'text-muted' : ''} ${borderCls}`}>
+                    {fmt(totalsByKind[k] * 12)}
+                  </td>
+                  <td className={`p-2.5 ${borderCls}`} />
+                  <td className={`p-2.5 ${borderCls}`} />
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Card>
