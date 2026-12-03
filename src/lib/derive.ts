@@ -1,6 +1,7 @@
 import type { BonusMode, FilingStatus, Person, Scenario, WithholdingEntry } from './types';
 import { STD_DED, marginalTax, baseFica, addlMedicare } from './taxCalc';
 import { computeAlabamaTax, type AlTaxResult } from './stateTax';
+import { fmt, fmtSigned } from './format';
 
 /** Resolves a person's annual bonus to a dollar amount, whether it's entered as a flat
  * dollar figure or as a percentage of salary. */
@@ -46,6 +47,9 @@ export interface HouseholdCalc {
   /** Excludes bonus — recurring pay only, so a once-a-year bonus doesn't inflate ongoing cash flow. */
   netMonthlyHousehold: number;
   netBiweeklyHousehold: number;
+  /** Gross pay, excluding bonus — same recurring-only basis as netMonthly/BiweeklyHousehold. */
+  grossMonthlyHousehold: number;
+  grossBiweeklyHousehold: number;
   /** Set only when state === 'AL' — Alabama's actual standard deduction/exemption/bracket breakdown. */
   alBreakdown?: AlTaxResult;
 }
@@ -148,6 +152,8 @@ export function computeHousehold(
     peopleCalc,
     netMonthlyHousehold: recurring.netAnnualHousehold / 12,
     netBiweeklyHousehold: recurring.netAnnualHousehold / 26,
+    grossMonthlyHousehold: recurring.totalGrossAnnual / 12,
+    grossBiweeklyHousehold: recurring.totalGrossAnnual / 26,
   };
 }
 
@@ -394,4 +400,152 @@ export function projectGoal(
     months++;
   }
   return { months, alreadyMet, reached: bal >= targetAmount };
+}
+
+export type Sentiment = 'positive' | 'neutral' | 'caution';
+
+export interface FinancialHealthObservation {
+  text: string;
+  tone: Sentiment;
+}
+
+export interface FinancialHealth {
+  headline: string;
+  tone: Sentiment;
+  observations: FinancialHealthObservation[];
+}
+
+/** A light, rule-of-thumb check-in across cash flow, emergency fund, debt, savings rate, and
+ * net worth trend — not financial advice, just an at-a-glance read on the numbers already on
+ * this page. Each dimension scores independently; the headline reflects the sum. */
+export function computeFinancialHealth(input: {
+  monthlySurplus: number;
+  netMonthlyIncome: number;
+  emergencyMonths: number;
+  emergencyTargetMonths: number;
+  totalDebt: number;
+  debtToIncomePct: number;
+  highestApr: number;
+  monthlyInvestmentContribution: number;
+  /** Most-recent-minus-previous net worth snapshot. Undefined if fewer than 2 are saved — that
+   * observation is skipped rather than guessed at. */
+  netWorthDelta?: number;
+}): FinancialHealth {
+  const {
+    monthlySurplus,
+    netMonthlyIncome,
+    emergencyMonths,
+    emergencyTargetMonths,
+    totalDebt,
+    debtToIncomePct,
+    highestApr,
+    monthlyInvestmentContribution,
+    netWorthDelta,
+  } = input;
+
+  let score = 0;
+  const observations: FinancialHealthObservation[] = [];
+
+  // Cash flow
+  const surplusPct = netMonthlyIncome ? (monthlySurplus / netMonthlyIncome) * 100 : 0;
+  if (monthlySurplus < 0) {
+    score -= 2;
+    observations.push({ text: `Spending is outpacing income by about ${fmt(Math.abs(monthlySurplus))}/mo.`, tone: 'caution' });
+  } else if (surplusPct < 10) {
+    observations.push({ text: `Cash flow is positive but thin — about ${fmt(monthlySurplus)}/mo left over.`, tone: 'neutral' });
+  } else {
+    score += 1;
+    observations.push({ text: `Healthy monthly cash flow — about ${fmt(monthlySurplus)}/mo left over after expenses.`, tone: 'positive' });
+  }
+
+  // Emergency fund
+  const target = emergencyTargetMonths || 6;
+  if (emergencyMonths < 1) {
+    score -= 2;
+    observations.push({ text: 'Emergency fund covers under a month of expenses — worth prioritizing.', tone: 'caution' });
+  } else if (emergencyMonths < target * 0.5) {
+    score -= 1;
+    observations.push({
+      text: `Emergency fund covers ${emergencyMonths.toFixed(1)} months — still building toward your ${target}-month target.`,
+      tone: 'caution',
+    });
+  } else if (emergencyMonths < target) {
+    observations.push({
+      text: `Emergency fund covers ${emergencyMonths.toFixed(1)} months — getting close to your ${target}-month target.`,
+      tone: 'neutral',
+    });
+  } else {
+    score += 1;
+    observations.push({ text: `Emergency fund meets or exceeds your ${target}-month target.`, tone: 'positive' });
+  }
+
+  // Debt load
+  if (totalDebt <= 0) {
+    score += 1;
+    observations.push({ text: 'No outstanding debt.', tone: 'positive' });
+  } else if (highestApr >= 15) {
+    score -= 1;
+    observations.push({
+      text: `Carrying debt up to ${highestApr.toFixed(1)}% APR — paying that down usually beats most other goals.`,
+      tone: 'caution',
+    });
+  } else if (debtToIncomePct > 36) {
+    score -= 1;
+    observations.push({
+      text: `Minimum debt payments take up ${debtToIncomePct.toFixed(0)}% of net income — above the usual comfort line.`,
+      tone: 'caution',
+    });
+  } else if (debtToIncomePct > 15) {
+    observations.push({ text: `Debt payments are a moderate ${debtToIncomePct.toFixed(0)}% of net income.`, tone: 'neutral' });
+  } else {
+    score += 1;
+    observations.push({ text: `Debt payments are a light ${debtToIncomePct.toFixed(0)}% of net income.`, tone: 'positive' });
+  }
+
+  // Savings/investing rate
+  const investRatePct = netMonthlyIncome ? (monthlyInvestmentContribution / netMonthlyIncome) * 100 : 0;
+  if (investRatePct < 5) {
+    observations.push({
+      text: `About ${investRatePct.toFixed(0)}% of take-home pay is going toward investments — consider nudging that up if cash flow allows.`,
+      tone: 'neutral',
+    });
+  } else if (investRatePct < 15) {
+    observations.push({ text: `Investing about ${investRatePct.toFixed(0)}% of take-home pay.`, tone: 'neutral' });
+  } else {
+    score += 1;
+    observations.push({ text: `Strong savings rate — about ${investRatePct.toFixed(0)}% of take-home pay going toward investments.`, tone: 'positive' });
+  }
+
+  // Net worth trend (only if there's history to compare)
+  if (netWorthDelta !== undefined) {
+    if (netWorthDelta > 0) {
+      score += 1;
+      observations.push({ text: `Net worth is trending up (${fmtSigned(netWorthDelta)} since the last snapshot).`, tone: 'positive' });
+    } else if (netWorthDelta < 0) {
+      observations.push({ text: `Net worth dipped (${fmtSigned(netWorthDelta)} since the last snapshot) — worth a look at why.`, tone: 'neutral' });
+    } else {
+      observations.push({ text: 'Net worth is flat since the last snapshot.', tone: 'neutral' });
+    }
+  }
+
+  let headline: string;
+  let tone: Sentiment;
+  if (score >= 3) {
+    headline = 'Looking strong overall — keep this up.';
+    tone = 'positive';
+  } else if (score >= 1) {
+    headline = 'Solid footing overall, with some room to optimize.';
+    tone = 'positive';
+  } else if (score >= -1) {
+    headline = 'Steady, but a couple of areas deserve attention.';
+    tone = 'neutral';
+  } else if (score >= -3) {
+    headline = 'A few areas need attention this month.';
+    tone = 'caution';
+  } else {
+    headline = 'Finances look stretched right now — worth prioritizing a reset.';
+    tone = 'caution';
+  }
+
+  return { headline, tone, observations };
 }

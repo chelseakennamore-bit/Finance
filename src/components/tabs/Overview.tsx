@@ -1,9 +1,16 @@
 import { useMemo } from 'react';
 import { useFinanceStore } from '../../store/financeStore';
-import { computeHousehold } from '../../lib/derive';
+import { computeHousehold, computeFinancialHealth } from '../../lib/derive';
 import { fmt, fmtSigned } from '../../lib/format';
 import { StatTile } from '../ui/StatTile';
 import { Card } from '../ui/Card';
+
+const TONE_COLOR = {
+  positive: 'oklch(46% 0.1 145)',
+  neutral: 'oklch(55% 0.03 60)',
+  caution: 'oklch(50% 0.16 25)',
+};
+const TONE_ICON = { positive: '✓', neutral: '•', caution: '!' };
 
 export function Overview() {
   const people = useFinanceStore((s) => s.people);
@@ -14,6 +21,9 @@ export function Overview() {
   const debts = useFinanceStore((s) => s.debts);
   const investments = useFinanceStore((s) => s.investments);
   const assets = useFinanceStore((s) => s.assets);
+  const emergencyFundTargetMonths = useFinanceStore((s) => s.emergencyFundTargetMonths);
+  const emergencyFundIncludedInvestmentIds = useFinanceStore((s) => s.emergencyFundIncludedInvestmentIds);
+  const netWorthHistory = useFinanceStore((s) => s.netWorthHistory);
 
   const household = useMemo(
     () => computeHousehold(people, filingStatus, stateTaxRate, taxState),
@@ -29,7 +39,39 @@ export function Overview() {
   const cashFlowColor = monthlySurplus >= 0 ? 'oklch(46% 0.1 145)' : 'oklch(50% 0.16 25)';
   const pctExpensesBar = household.netMonthlyHousehold ? Math.min(100, (totalMonthlyExpenses / household.netMonthlyHousehold) * 100) : 0;
   const pctLeftoverBar = Math.max(0, 100 - pctExpensesBar);
-  const emergencyMonths = totalMonthlyExpenses ? assets.cash / totalMonthlyExpenses : 0;
+
+  const emergencyFundInvestmentTotal = useMemo(
+    () => investments.filter((v) => emergencyFundIncludedInvestmentIds.includes(v.id)).reduce((sum, v) => sum + v.balance, 0),
+    [investments, emergencyFundIncludedInvestmentIds]
+  );
+  const emergencyMonths = totalMonthlyExpenses ? (assets.cash + emergencyFundInvestmentTotal) / totalMonthlyExpenses : 0;
+
+  const totalMinPayments = useMemo(() => debts.reduce((sum, d) => sum + d.minPayment, 0), [debts]);
+  const debtToIncomePct = household.netMonthlyHousehold ? (totalMinPayments / household.netMonthlyHousehold) * 100 : 0;
+  const highestApr = useMemo(() => debts.reduce((max, d) => (d.balance > 0 ? Math.max(max, d.apr) : max), 0), [debts]);
+  const monthlyInvestmentContribution = useMemo(() => investments.reduce((sum, v) => sum + v.contribution, 0), [investments]);
+
+  const netWorthDelta = useMemo(() => {
+    const sorted = [...netWorthHistory].sort((a, b) => a.date.localeCompare(b.date));
+    if (sorted.length < 2) return undefined;
+    return sorted[sorted.length - 1].netWorth - sorted[sorted.length - 2].netWorth;
+  }, [netWorthHistory]);
+
+  const health = useMemo(
+    () =>
+      computeFinancialHealth({
+        monthlySurplus,
+        netMonthlyIncome: household.netMonthlyHousehold,
+        emergencyMonths,
+        emergencyTargetMonths: emergencyFundTargetMonths,
+        totalDebt,
+        debtToIncomePct,
+        highestApr,
+        monthlyInvestmentContribution,
+        netWorthDelta,
+      }),
+    [monthlySurplus, household.netMonthlyHousehold, emergencyMonths, emergencyFundTargetMonths, totalDebt, debtToIncomePct, highestApr, monthlyInvestmentContribution, netWorthDelta]
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -40,6 +82,8 @@ export function Overview() {
 
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
         <StatTile label="Net Worth" value={fmt(netWorth)} big />
+        <StatTile label="Gross Income / mo" value={fmt(household.grossMonthlyHousehold)} big />
+        <StatTile label="Gross Income / biwk" value={fmt(household.grossBiweeklyHousehold)} big />
         <StatTile label="Net Income / mo" value={fmt(household.netMonthlyHousehold)} big />
         <StatTile label="Expenses / mo" value={fmt(totalMonthlyExpenses)} big />
         <StatTile label="Cash Flow / mo" value={fmtSigned(monthlySurplus)} color={cashFlowColor} big />
@@ -47,6 +91,28 @@ export function Overview() {
         <StatTile label="Investments" value={fmt(totalInvestments)} big />
         <StatTile label="Emergency fund" value={`${emergencyMonths.toFixed(1)} mo`} big />
       </div>
+
+      <Card className="p-6">
+        <div className="flex justify-between items-center mb-3.5 gap-3 flex-wrap">
+          <div className="text-[13px] font-semibold">Financial check-in</div>
+          <div className="text-[13px] font-semibold" style={{ color: TONE_COLOR[health.tone] }}>
+            {health.headline}
+          </div>
+        </div>
+        <div className="flex flex-col gap-2">
+          {health.observations.map((o, i) => (
+            <div key={i} className="flex items-start gap-2 text-[13px]">
+              <span className="font-bold shrink-0" style={{ color: TONE_COLOR[o.tone] }}>
+                {TONE_ICON[o.tone]}
+              </span>
+              <span>{o.text}</span>
+            </div>
+          ))}
+        </div>
+        <div className="text-xs text-subtle mt-3.5 pt-3 border-t border-border">
+          Rule-of-thumb check-in based on the numbers above — not financial advice.
+        </div>
+      </Card>
 
       <Card className="p-6">
         <div className="text-[13px] font-semibold mb-3">Monthly cash flow allocation</div>
