@@ -16,7 +16,7 @@ export function effectiveScenarioBonus(salary: number, bonus: number, bonusMode?
   return bonus || 0;
 }
 
-export interface PersonCalc extends Person {
+interface PersonCalcCore extends Person {
   grossWithBonus: number;
   contribution401kAnnual: number;
   insuranceAnnual: number;
@@ -24,11 +24,28 @@ export interface PersonCalc extends Person {
   ficaWages: number;
   ssTax: number;
   medicareTax: number;
+  /** This partner's allocated share (by gross-income share) of the household's federal tax,
+   * state tax, combined (allocTax = allocFedTax + allocStateTax), and the additional 0.9%
+   * Medicare surtax. */
+  allocFedTax: number;
+  allocStateTax: number;
   allocTax: number;
+  allocAddlMed: number;
   netAnnual: number;
   /** Net annual recomputed with bonus excluded — the basis for this person's Monthly/Biweekly
    * take-home, since a once-a-year bonus shouldn't be smeared evenly across every paycheck. */
   netAnnualRecurring: number;
+}
+
+export interface PersonCalc extends PersonCalcCore {
+  /** This partner's bonus, isolated from recurring salary: what the bonus itself added to gross,
+   * what it added to 401(k)/tax/FICA, and what's actually left over from it after all of that. */
+  bonusGross: number;
+  bonus401k: number;
+  bonusFedTax: number;
+  bonusStateTax: number;
+  bonusFica: number;
+  bonusNet: number;
 }
 
 export interface HouseholdCalc {
@@ -56,7 +73,7 @@ export interface HouseholdCalc {
 
 interface HouseholdCore {
   totalGrossAnnual: number;
-  peopleCalc: PersonCalc[];
+  peopleCalc: PersonCalcCore[];
   stdDeduction: number;
   taxableIncome: number;
   federalTaxAnnual: number;
@@ -97,13 +114,25 @@ function computeHouseholdCore(people: Person[], filingStatus: FilingStatus, stat
   const totalPretaxDeductions = base.reduce((sum, p) => sum + p.contribution401kAnnual + p.insuranceAnnual, 0);
   const netAnnualHousehold = totalGrossAnnual - totalPretaxDeductions - federalTaxAnnual - stateTaxAnnual - totalFicaAnnual;
 
-  const peopleCalc = base.map((p) => {
+  const peopleCalc: PersonCalcCore[] = base.map((p) => {
     const share = totalGrossAnnual ? p.grossWithBonus / totalGrossAnnual : 1 / people.length;
     const fica = baseFica(p.ficaWages);
-    const allocTax = (federalTaxAnnual + stateTaxAnnual) * share;
+    const allocFedTax = federalTaxAnnual * share;
+    const allocStateTax = stateTaxAnnual * share;
+    const allocTax = allocFedTax + allocStateTax;
     const allocAddlMed = addlMed * share;
     const netAnnual = p.grossWithBonus - p.contribution401kAnnual - p.insuranceAnnual - fica.total - allocAddlMed - allocTax;
-    return { ...p, ssTax: fica.ss, medicareTax: fica.medicare, allocTax, netAnnual, netAnnualRecurring: netAnnual };
+    return {
+      ...p,
+      ssTax: fica.ss,
+      medicareTax: fica.medicare,
+      allocFedTax,
+      allocStateTax,
+      allocTax,
+      allocAddlMed,
+      netAnnual,
+      netAnnualRecurring: netAnnual,
+    };
   });
 
   return {
@@ -142,10 +171,22 @@ export function computeHousehold(
     taxState
   );
 
-  const peopleCalc: PersonCalc[] = withBonus.peopleCalc.map((p, i) => ({
-    ...p,
-    netAnnualRecurring: recurring.peopleCalc[i].netAnnual,
-  }));
+  const peopleCalc: PersonCalc[] = withBonus.peopleCalc.map((p, i) => {
+    const rec = recurring.peopleCalc[i];
+    return {
+      ...p,
+      netAnnualRecurring: rec.netAnnual,
+      // Bonus-only breakdown: diffing the with/without-bonus passes isolates exactly what the
+      // bonus itself contributed to gross, 401(k), allocated tax, and FICA — everything else
+      // (salary, insurance) is identical between the two passes and cancels out.
+      bonusGross: p.grossWithBonus - rec.grossWithBonus,
+      bonus401k: p.contribution401kAnnual - rec.contribution401kAnnual,
+      bonusFedTax: p.allocFedTax - rec.allocFedTax,
+      bonusStateTax: p.allocStateTax - rec.allocStateTax,
+      bonusFica: p.ssTax + p.medicareTax + p.allocAddlMed - (rec.ssTax + rec.medicareTax + rec.allocAddlMed),
+      bonusNet: p.netAnnual - rec.netAnnual,
+    };
+  });
 
   return {
     ...withBonus,

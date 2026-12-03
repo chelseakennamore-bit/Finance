@@ -8,10 +8,105 @@ import { parseClampedNumber } from '../../lib/validate';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { NumberCell, RemoveButton } from '../ui/EditableCell';
-import type { WithholdingPace } from '../../lib/derive';
+import type { PersonCalc, WithholdingPace } from '../../lib/derive';
 
 const POSITIVE_COLOR = 'oklch(46% 0.1 145)';
 const NEGATIVE_COLOR = 'oklch(50% 0.16 25)';
+
+function PersonTaxTable({ p }: { p: PersonCalc }) {
+  return (
+    <Card className="px-4 py-2">
+      <div className="text-[13px] font-semibold pt-3.5 pb-1.5 px-2.5">{p.name}</div>
+      <table className="w-full border-collapse">
+        <thead>
+          <tr>
+            <th className="text-left text-[11px] uppercase text-muted p-2.5" />
+            <th className="text-right text-[11px] uppercase text-muted p-2.5">Annual</th>
+            <th className="text-right text-[11px] uppercase text-muted p-2.5">Monthly</th>
+            <th className="text-right text-[11px] uppercase text-muted p-2.5">Biweekly</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="p-2 px-2.5 text-sm border-b border-rowborder">Gross pay (annual incl. bonus)</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm border-b border-rowborder">{fmt(p.grossWithBonus)}</td>
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– 401(k) + insurance (pre-tax)</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(p.contribution401kAnnual + p.insuranceAnnual)}</td>
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– Federal tax (allocated share)</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(p.allocFedTax)}</td>
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– State tax (allocated share)</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(p.allocStateTax)}</td>
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+            <td className="p-2 px-2.5 border-b border-rowborder" />
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-border">– FICA (allocated share)</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-border">{fmt(p.ssTax + p.medicareTax + p.allocAddlMed)}</td>
+            <td className="p-2 px-2.5 border-b border-border" />
+            <td className="p-2 px-2.5 border-b border-border" />
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm font-bold">Net income</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm font-bold">{fmt(p.netAnnual)}</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm font-bold">{fmt(p.netAnnualRecurring / 12)}</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm font-bold">{fmt(p.netAnnualRecurring / 26)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+function BonusBreakdownCard({ p }: { p: PersonCalc }) {
+  const color = p.bonusNet >= 0 ? POSITIVE_COLOR : NEGATIVE_COLOR;
+  return (
+    <Card className="px-4 py-2">
+      <div className="text-[13px] font-semibold pt-3.5 pb-1.5 px-2.5">{p.name}</div>
+      <table className="w-full border-collapse">
+        <tbody>
+          <tr>
+            <td className="p-2 px-2.5 text-sm border-b border-rowborder">Bonus (gross)</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm border-b border-rowborder">{fmt(p.bonusGross)}</td>
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– 401(k) on bonus</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(p.bonus401k)}</td>
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– Federal tax on bonus</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(p.bonusFedTax)}</td>
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– State tax on bonus</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(p.bonusStateTax)}</td>
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-sm text-muted border-b border-border">– FICA on bonus</td>
+            <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-border">{fmt(p.bonusFica)}</td>
+          </tr>
+          <tr>
+            <td className="p-2 px-2.5 text-[15px] font-bold">Net bonus pay</td>
+            <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold" style={{ color }}>
+              {fmt(p.bonusNet)}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </Card>
+  );
+}
 
 function WithholdingPaceTable({ title, pace, federalLiability, stateLiability }: { title: string; pace: WithholdingPace; federalLiability: number; stateLiability: number }) {
   return (
@@ -216,6 +311,40 @@ export function Taxes() {
           : 'State tax is a simplified flat rate, not real bracket math.'}{' '}
         Excludes credits. Additional Medicare threshold for {filingStatus}: {addlMedThresholdFmt}.
       </p>
+
+      <div>
+        <h2 className="text-lg font-bold m-0">Taxes by partner</h2>
+        <p className="text-sm text-muted mt-1 mb-0">
+          Federal and state tax are computed once on combined household income, then allocated to each partner
+          proportionally to their gross pay.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {household.peopleCalc.map((p) => (
+          <PersonTaxTable key={p.id} p={p} />
+        ))}
+      </div>
+
+      <div>
+        <h2 className="text-lg font-bold m-0">Bonus breakdown</h2>
+        <p className="text-sm text-muted mt-1 mb-0">
+          What's actually left from a bonus after its own 401(k) contribution, allocated federal/state tax, and FICA
+          — so you can plan around the real number, not the sticker number.
+        </p>
+      </div>
+      {household.peopleCalc.every((p) => p.bonusGross <= 0) ? (
+        <p className="text-xs text-subtle m-0">
+          No bonus entered yet — add one on the Income &amp; Pay tab to see its breakdown here.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {household.peopleCalc
+            .filter((p) => p.bonusGross > 0)
+            .map((p) => (
+              <BonusBreakdownCard key={p.id} p={p} />
+            ))}
+        </div>
+      )}
 
       <div>
         <h2 className="text-lg font-bold m-0">Withholding tracker</h2>
