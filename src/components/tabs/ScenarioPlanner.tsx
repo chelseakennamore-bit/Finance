@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useFinanceStore } from '../../store/financeStore';
 import { computeScenario, effectiveScenarioBonus } from '../../lib/derive';
@@ -8,8 +8,124 @@ import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { RemoveButton, TextCell } from '../ui/EditableCell';
 import type { BonusMode, Scenario } from '../../lib/types';
+import type { ScenarioCalc } from '../../lib/derive';
 
 type View = 'simple' | 'itemized';
+
+const POSITIVE_COLOR = 'oklch(46% 0.1 145)';
+const NEGATIVE_COLOR = 'oklch(50% 0.16 25)';
+
+/** The same income → tax → cash-flow breakdown used for the live scenario, reused for a saved
+ * scenario's detail view so "what made up that figure" is answerable for either one. */
+function ScenarioBreakdownTable({ out }: { out: ScenarioCalc }) {
+  const color = out.cashFlowMonthly >= 0 ? POSITIVE_COLOR : NEGATIVE_COLOR;
+  return (
+    <table className="w-full border-collapse">
+      <thead>
+        <tr>
+          <th className="text-left text-[11px] uppercase text-muted p-2.5" />
+          <th className="text-right text-[11px] uppercase text-muted p-2.5">Annual</th>
+          <th className="text-right text-[11px] uppercase text-muted p-2.5">Monthly</th>
+          <th className="text-right text-[11px] uppercase text-muted p-2.5">Biweekly</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td className="p-2 px-2.5 text-sm border-b border-rowborder">Combined gross income</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm border-b border-rowborder">{fmt(out.grossTotal)}</td>
+          <td className="p-2 px-2.5 border-b border-rowborder" />
+          <td className="p-2 px-2.5 border-b border-rowborder" />
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– 401(k) + insurance (pre-tax)</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.pretaxTotal)}</td>
+          <td className="p-2 px-2.5 border-b border-rowborder" />
+          <td className="p-2 px-2.5 border-b border-rowborder" />
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– Federal tax</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.fedTax)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.fedTax / 12)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.fedTax / 26)}</td>
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– State tax</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.stateTax)}</td>
+          <td className="p-2 px-2.5 border-b border-rowborder" />
+          <td className="p-2 px-2.5 border-b border-rowborder" />
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– FICA</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.totalFica)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.totalFica / 12)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.totalFica / 26)}</td>
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-sm font-bold border-b border-rowborder">Net income</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(out.netAnnual)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(out.netMonthly)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(out.netBiweekly)}</td>
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– Total expenses</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.expensesAnnual)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.expensesMonthly)}</td>
+          <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(out.expensesBiweekly)}</td>
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-[15px] font-bold border-b border-rowborder">Net cash flow (before bonus)</td>
+          <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold border-b border-rowborder" style={{ color }}>
+            {fmtSigned(out.cashFlowAnnualBeforeBonus)}
+          </td>
+          <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold border-b border-rowborder" style={{ color }}>
+            {fmtSigned(out.cashFlowMonthly)}
+          </td>
+          <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold border-b border-rowborder" style={{ color }}>
+            {fmtSigned(out.cashFlowBiweekly)}
+          </td>
+        </tr>
+        <tr>
+          <td className="p-2 px-2.5 text-[15px] font-bold">Net cash flow (after bonus)</td>
+          <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold" style={{ color }}>
+            {fmtSigned(out.cashFlowAnnual)}
+          </td>
+          <td className="p-2 px-2.5 text-right text-sm text-subtle" colSpan={2}>
+            same as above — bonus is annual-only
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function bonusSummary(label: string, salary: number, flat: number, mode?: BonusMode, pct?: number): string {
+  const effective = effectiveScenarioBonus(salary, flat, mode, pct);
+  return mode === 'percent' ? `${label} bonus: ${pct || 0}% of salary = ${fmt(effective)}` : `${label} bonus: ${fmt(effective)} flat`;
+}
+
+/** The raw inputs behind a saved scenario's numbers — salary/bonus/expense/401(k) assumptions,
+ * shown alongside the computed breakdown so "what made up that figure" has a real answer. */
+function ScenarioAssumptions({ sv }: { sv: Scenario }) {
+  const items = [
+    `Partner A salary: ${fmt(sv.salaryA)}`,
+    bonusSummary('Partner A', sv.salaryA, sv.bonusA, sv.bonusModeA, sv.bonusPctA),
+    `Partner B salary: ${fmt(sv.salaryB)}`,
+    bonusSummary('Partner B', sv.salaryB, sv.bonusB, sv.bonusModeB, sv.bonusPctB),
+    `Mortgage / rent: ${fmt(sv.mortgage)}/mo`,
+    `Other expenses: ${fmt(sv.otherExpenses)}/mo`,
+    `401(k) contribution: ${sv.pretax401kPct}% of each salary`,
+    `Insurance (combined, pre-tax): ${fmt(sv.insuranceMonthly)}/mo`,
+    `Filing status: ${sv.filingStatus}`,
+    `State tax rate: ${sv.stateTaxRate}%`,
+  ];
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs text-muted px-2.5 py-3">
+      {items.map((item) => (
+        <div key={item}>{item}</div>
+      ))}
+    </div>
+  );
+}
 
 function BonusField({
   salary,
@@ -123,6 +239,7 @@ export function ScenarioPlanner() {
   const removeSavedScenario = useFinanceStore((s) => s.removeSavedScenario);
 
   const [view, setView] = useState<View>('simple');
+  const [expandedScenarioId, setExpandedScenarioId] = useState<number | null>(null);
 
   const itemizedTotal = useMemo(
     () => expenses.reduce((sum, x) => sum + (scenario.expenseOverrides?.[x.id] ?? x.monthly), 0),
@@ -134,7 +251,6 @@ export function ScenarioPlanner() {
     () => computeScenario(scenario, view === 'itemized' ? itemizedTotal : undefined),
     [scenario, view, itemizedTotal]
   );
-  const scenColor = scenOut.cashFlowMonthly >= 0 ? 'oklch(46% 0.1 145)' : 'oklch(50% 0.16 25)';
   const scenVerdict =
     scenOut.cashFlowMonthly >= 0
       ? `Affordable — projected surplus of ${fmt(scenOut.cashFlowMonthly)}/mo`
@@ -289,81 +405,7 @@ export function ScenarioPlanner() {
       )}
 
       <Card className="px-4 py-2">
-        <table className="w-full border-collapse">
-          <thead>
-            <tr>
-              <th className="text-left text-[11px] uppercase text-muted p-2.5" />
-              <th className="text-right text-[11px] uppercase text-muted p-2.5">Annual</th>
-              <th className="text-right text-[11px] uppercase text-muted p-2.5">Monthly</th>
-              <th className="text-right text-[11px] uppercase text-muted p-2.5">Biweekly</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className="p-2 px-2.5 text-sm border-b border-rowborder">Combined gross income</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm border-b border-rowborder">{fmt(scenOut.grossTotal)}</td>
-              <td className="p-2 px-2.5 border-b border-rowborder" />
-              <td className="p-2 px-2.5 border-b border-rowborder" />
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– 401(k) + insurance (pre-tax)</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.pretaxTotal)}</td>
-              <td className="p-2 px-2.5 border-b border-rowborder" />
-              <td className="p-2 px-2.5 border-b border-rowborder" />
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– Federal tax</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.fedTax)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.fedTax / 12)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.fedTax / 26)}</td>
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– State tax</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.stateTax)}</td>
-              <td className="p-2 px-2.5 border-b border-rowborder" />
-              <td className="p-2 px-2.5 border-b border-rowborder" />
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– FICA</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.totalFica)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.totalFica / 12)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.totalFica / 26)}</td>
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-sm font-bold border-b border-rowborder">Net income</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(scenOut.netAnnual)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(scenOut.netMonthly)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm font-bold border-b border-rowborder">{fmt(scenOut.netBiweekly)}</td>
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-sm text-muted border-b border-rowborder">– Total expenses (mortgage + other)</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.expensesAnnual)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.expensesMonthly)}</td>
-              <td className="p-2 px-2.5 text-right font-mono text-sm text-muted border-b border-rowborder">{fmt(scenOut.expensesBiweekly)}</td>
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-[15px] font-bold border-b border-rowborder">Net cash flow (before bonus)</td>
-              <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold border-b border-rowborder" style={{ color: scenColor }}>
-                {fmtSigned(scenOut.cashFlowAnnualBeforeBonus)}
-              </td>
-              <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold border-b border-rowborder" style={{ color: scenColor }}>
-                {fmtSigned(scenOut.cashFlowMonthly)}
-              </td>
-              <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold border-b border-rowborder" style={{ color: scenColor }}>
-                {fmtSigned(scenOut.cashFlowBiweekly)}
-              </td>
-            </tr>
-            <tr>
-              <td className="p-2 px-2.5 text-[15px] font-bold">Net cash flow (after bonus)</td>
-              <td className="p-2 px-2.5 text-right font-mono text-[15px] font-bold" style={{ color: scenColor }}>
-                {fmtSigned(scenOut.cashFlowAnnual)}
-              </td>
-              <td className="p-2 px-2.5 text-right text-sm text-subtle" colSpan={2}>
-                same as above — bonus is annual-only
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <ScenarioBreakdownTable out={scenOut} />
       </Card>
 
       <div className="rounded-[10px] px-6 py-5 text-[15px] font-semibold" style={{ background: 'oklch(24% 0.02 50)', color: 'oklch(94% 0.012 75)' }}>
@@ -380,6 +422,7 @@ export function ScenarioPlanner() {
           <table className="w-full border-collapse">
             <thead>
               <tr>
+                <th className="p-2.5" />
                 <th className="text-left text-[11px] uppercase text-muted py-2 px-2.5">Name</th>
                 <th className="text-right text-[11px] uppercase text-muted py-2 px-2.5">Combined gross</th>
                 <th className="text-right text-[11px] uppercase text-muted py-2 px-2.5">Net / mo</th>
@@ -392,21 +435,41 @@ export function ScenarioPlanner() {
               {savedScenarios.map((sv) => {
                 const out = computeScenario(sv);
                 const color = out.cashFlowMonthly >= 0 ? 'oklch(46% 0.1 145)' : 'oklch(50% 0.16 25)';
+                const expanded = expandedScenarioId === sv.id;
                 return (
-                  <tr key={sv.id}>
-                    <td className="p-1.5 px-2.5 border-b border-rowborder">
-                      <TextCell value={sv.label} onChange={(v) => updateSavedScenarioLabel(sv.id, v)} fallback="Untitled scenario" />
-                    </td>
-                    <td className="p-1.5 px-2.5 text-sm text-right font-mono border-b border-rowborder">{fmt(out.grossTotal)}</td>
-                    <td className="p-1.5 px-2.5 text-sm text-right font-mono border-b border-rowborder">{fmt(out.netMonthly)}</td>
-                    <td className="p-1.5 px-2.5 text-sm text-right font-mono border-b border-rowborder">{fmt(out.expensesMonthly)}</td>
-                    <td className="p-1.5 px-2.5 text-sm text-right font-mono font-bold border-b border-rowborder" style={{ color }}>
-                      {fmtSigned(out.cashFlowMonthly)}
-                    </td>
-                    <td className="p-1.5 px-2.5 text-right border-b border-rowborder">
-                      <RemoveButton onClick={() => removeSavedScenario(sv.id)} />
-                    </td>
-                  </tr>
+                  <Fragment key={sv.id}>
+                    <tr>
+                      <td className="p-1.5 px-2.5 border-b border-rowborder">
+                        <button
+                          onClick={() => setExpandedScenarioId(expanded ? null : sv.id)}
+                          className="text-muted bg-transparent border-none cursor-pointer p-0 text-sm"
+                          aria-label={expanded ? 'Hide details' : 'Show details'}
+                        >
+                          {expanded ? '▾' : '▸'}
+                        </button>
+                      </td>
+                      <td className="p-1.5 px-2.5 border-b border-rowborder">
+                        <TextCell value={sv.label} onChange={(v) => updateSavedScenarioLabel(sv.id, v)} fallback="Untitled scenario" />
+                      </td>
+                      <td className="p-1.5 px-2.5 text-sm text-right font-mono border-b border-rowborder">{fmt(out.grossTotal)}</td>
+                      <td className="p-1.5 px-2.5 text-sm text-right font-mono border-b border-rowborder">{fmt(out.netMonthly)}</td>
+                      <td className="p-1.5 px-2.5 text-sm text-right font-mono border-b border-rowborder">{fmt(out.expensesMonthly)}</td>
+                      <td className="p-1.5 px-2.5 text-sm text-right font-mono font-bold border-b border-rowborder" style={{ color }}>
+                        {fmtSigned(out.cashFlowMonthly)}
+                      </td>
+                      <td className="p-1.5 px-2.5 text-right border-b border-rowborder">
+                        <RemoveButton onClick={() => removeSavedScenario(sv.id)} />
+                      </td>
+                    </tr>
+                    {expanded && (
+                      <tr>
+                        <td colSpan={7} className="p-0 border-b border-rowborder" style={{ background: 'oklch(96% 0.012 75)' }}>
+                          <ScenarioAssumptions sv={sv} />
+                          <ScenarioBreakdownTable out={out} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>
