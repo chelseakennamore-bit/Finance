@@ -21,7 +21,7 @@ export function TextCell({
         if (fallback && !e.target.value.trim()) onChange(fallback);
       }}
       style={{ fontWeight: weight }}
-      className="w-full border border-transparent bg-transparent px-1.5 py-1 text-sm focus:border-inputborder focus:rounded-md focus:px-1.5"
+      className="w-full min-w-[120px] border border-transparent bg-transparent px-1.5 py-1 text-sm focus:border-inputborder focus:rounded-md focus:px-1.5"
     />
   );
 }
