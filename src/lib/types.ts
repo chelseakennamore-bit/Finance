@@ -24,6 +24,9 @@ export interface Person {
   bonusPct?: number;
   contribution401kPct: number;
   insuranceMonthly: number;
+  /** This partner's paycheck cadence for the withholding tracker (e.g. 26 for biweekly, 24 for
+   * semi-monthly, 12 for monthly). Undefined defaults to 26. */
+  payPeriodsPerYear?: number;
 }
 
 export interface Expense {
@@ -143,9 +146,6 @@ export interface BackupData {
   netWorthHistory: NetWorthSnapshot[];
   monthlyActuals: MonthlyActual[];
   withholdingEntries: WithholdingEntry[];
-  /** Assumed pay periods per year for the withholding tracker's pace projection (e.g. 26 for
-   * biweekly, 24 for semi-monthly, 12 for monthly). */
-  payPeriodsPerYear: number;
   emergencyFundTargetMonths: number;
   emergencyFundIncludedInvestmentIds: number[];
   debtStrategy: DebtStrategy;

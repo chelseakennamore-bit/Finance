@@ -67,11 +67,10 @@ export function Taxes() {
   const stateTaxRate = useFinanceStore((s) => s.stateTaxRate);
   const taxState = useFinanceStore((s) => s.taxState);
   const withholdingEntries = useFinanceStore((s) => s.withholdingEntries);
-  const payPeriodsPerYear = useFinanceStore((s) => s.payPeriodsPerYear);
   const addWithholdingEntry = useFinanceStore((s) => s.addWithholdingEntry);
   const updateWithholdingEntry = useFinanceStore((s) => s.updateWithholdingEntry);
   const removeWithholdingEntry = useFinanceStore((s) => s.removeWithholdingEntry);
-  const setPayPeriodsPerYear = useFinanceStore((s) => s.setPayPeriodsPerYear);
+  const updatePerson = useFinanceStore((s) => s.updatePerson);
 
   const household = useMemo(
     () => computeHousehold(people, filingStatus, stateTaxRate, taxState),
@@ -83,13 +82,12 @@ export function Taxes() {
     () =>
       computeWithholdingTracker(
         withholdingEntries,
-        payPeriodsPerYear,
         household.federalTaxAnnual,
         household.stateTaxAnnual,
         household.peopleCalc,
         household.totalGrossAnnual
       ),
-    [withholdingEntries, payPeriodsPerYear, household.federalTaxAnnual, household.stateTaxAnnual, household.peopleCalc, household.totalGrossAnnual]
+    [withholdingEntries, household.federalTaxAnnual, household.stateTaxAnnual, household.peopleCalc, household.totalGrossAnnual]
   );
   const sortedWithholdingEntries = useMemo(
     () => [...withholdingEntries].sort((a, b) => a.date.localeCompare(b.date)),
@@ -228,14 +226,18 @@ export function Taxes() {
       </div>
 
       <Card className="px-4 py-2">
-        <div className="flex justify-end items-center gap-2 pt-3.5 pb-1.5 px-2.5">
-          <label className="text-xs text-muted">Pay periods per year</label>
-          <input
-            type="number"
-            value={payPeriodsPerYear}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setPayPeriodsPerYear(parseClampedNumber(e.target.value))}
-            className="w-[70px] text-right border border-inputborder rounded-md px-2 py-1 text-sm font-mono"
-          />
+        <div className="flex justify-end items-center gap-4 pt-3.5 pb-1.5 px-2.5 flex-wrap">
+          {people.map((p) => (
+            <div key={p.id} className="flex items-center gap-2">
+              <label className="text-xs text-muted">{p.name} pay periods/yr</label>
+              <input
+                type="number"
+                value={p.payPeriodsPerYear ?? 26}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => updatePerson(p.id, 'payPeriodsPerYear', parseClampedNumber(e.target.value))}
+                className="w-[60px] text-right border border-inputborder rounded-md px-2 py-1 text-sm font-mono"
+              />
+            </div>
+          ))}
         </div>
         <table className="w-full border-collapse">
           <thead>

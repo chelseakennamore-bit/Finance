@@ -59,9 +59,14 @@ function migrateWithholdingEntries(data: any): WithholdingEntry[] {
   return Array.isArray(data?.withholdingEntries) ? data.withholdingEntries : [];
 }
 
-/** Older stored shapes pre-date the withholding tracker — default to biweekly (26/year). */
-function migratePayPeriodsPerYear(data: any): number {
-  return typeof data?.payPeriodsPerYear === 'number' && data.payPeriodsPerYear > 0 ? data.payPeriodsPerYear : 26;
+/** Pay periods/year moved from one household-wide setting to a per-person field (each partner
+ * can have their own paycheck cadence). Backfills from the old household-wide value for anyone
+ * who hasn't set their own yet, so an earlier customization isn't silently lost. */
+function migratePeoplePayPeriods(data: any): Person[] {
+  const people: Person[] = Array.isArray(data?.people) ? data.people : [];
+  const legacyDefault = typeof data?.payPeriodsPerYear === 'number' && data.payPeriodsPerYear > 0 ? data.payPeriodsPerYear : undefined;
+  if (!legacyDefault) return people;
+  return people.map((p) => (typeof p.payPeriodsPerYear === 'number' ? p : { ...p, payPeriodsPerYear: legacyDefault }));
 }
 
 interface FinanceState {
@@ -86,7 +91,6 @@ interface FinanceState {
   netWorthHistory: NetWorthSnapshot[];
   monthlyActuals: MonthlyActual[];
   withholdingEntries: WithholdingEntry[];
-  payPeriodsPerYear: number;
   emergencyFundTargetMonths: number;
   emergencyFundIncludedInvestmentIds: number[];
   debtStrategy: DebtStrategy;
@@ -155,7 +159,6 @@ interface FinanceState {
   addWithholdingEntry: () => void;
   updateWithholdingEntry: <K extends keyof WithholdingEntry>(id: number, field: K, value: WithholdingEntry[K]) => void;
   removeWithholdingEntry: (id: number) => void;
-  setPayPeriodsPerYear: (n: number) => void;
 
   addGoal: () => void;
   removeGoal: (id: number) => void;
@@ -237,7 +240,6 @@ export const useFinanceStore = create<FinanceState>()((set, get) => ({
   netWorthHistory: [],
   monthlyActuals: [],
   withholdingEntries: [],
-  payPeriodsPerYear: 26,
   emergencyFundTargetMonths: 6,
   emergencyFundIncludedInvestmentIds: [],
   debtStrategy: 'avalanche',
@@ -265,7 +267,7 @@ export const useFinanceStore = create<FinanceState>()((set, get) => ({
           emergencyFundIncludedInvestmentIds: migrateEmergencyFundIncludedInvestmentIds(cloud),
           taxState: migrateTaxState(cloud),
           withholdingEntries: migrateWithholdingEntries(cloud),
-          payPeriodsPerYear: migratePayPeriodsPerYear(cloud),
+          people: migratePeoplePayPeriods(cloud),
           hydrated: true,
         });
         applyingRemote = false;
@@ -290,7 +292,7 @@ export const useFinanceStore = create<FinanceState>()((set, get) => ({
             emergencyFundIncludedInvestmentIds: migrateEmergencyFundIncludedInvestmentIds(state),
             taxState: migrateTaxState(state),
             withholdingEntries: migrateWithholdingEntries(state),
-            payPeriodsPerYear: migratePayPeriodsPerYear(state),
+            people: migratePeoplePayPeriods(state),
             hydrated: true,
           });
           applyingRemote = false;
@@ -324,7 +326,7 @@ export const useFinanceStore = create<FinanceState>()((set, get) => ({
           emergencyFundIncludedInvestmentIds: migrateEmergencyFundIncludedInvestmentIds(cloud),
           taxState: migrateTaxState(cloud),
           withholdingEntries: migrateWithholdingEntries(cloud),
-          payPeriodsPerYear: migratePayPeriodsPerYear(cloud),
+          people: migratePeoplePayPeriods(cloud),
         });
         applyingRemote = false;
       }
@@ -475,7 +477,6 @@ export const useFinanceStore = create<FinanceState>()((set, get) => ({
   updateWithholdingEntry: (id, field, value) =>
     set((s) => ({ withholdingEntries: s.withholdingEntries.map((w) => (w.id === id ? { ...w, [field]: value } : w)) })),
   removeWithholdingEntry: (id) => set((s) => ({ withholdingEntries: s.withholdingEntries.filter((w) => w.id !== id) })),
-  setPayPeriodsPerYear: (n) => set({ payPeriodsPerYear: n }),
 
   addGoal: () =>
     set((s) => ({
@@ -521,7 +522,6 @@ export const useFinanceStore = create<FinanceState>()((set, get) => ({
       netWorthHistory: s.netWorthHistory,
       monthlyActuals: s.monthlyActuals,
       withholdingEntries: s.withholdingEntries,
-      payPeriodsPerYear: s.payPeriodsPerYear,
       emergencyFundTargetMonths: s.emergencyFundTargetMonths,
       emergencyFundIncludedInvestmentIds: s.emergencyFundIncludedInvestmentIds,
       debtStrategy: s.debtStrategy,
@@ -542,7 +542,7 @@ export const useFinanceStore = create<FinanceState>()((set, get) => ({
       emergencyFundIncludedInvestmentIds: migrateEmergencyFundIncludedInvestmentIds(data),
       taxState: migrateTaxState(data),
       withholdingEntries: migrateWithholdingEntries(data),
-      payPeriodsPerYear: migratePayPeriodsPerYear(data),
+      people: migratePeoplePayPeriods(data),
     })),
 }));
 

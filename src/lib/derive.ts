@@ -306,17 +306,16 @@ function withholdingPace(entries: WithholdingEntry[], periods: number, annualFed
  * other per-partner tax allocations (PersonCalc.allocTax). */
 export function computeWithholdingTracker(
   entries: WithholdingEntry[],
-  payPeriodsPerYear: number,
   annualFederalLiability: number,
   annualStateLiability: number,
   people: PersonCalc[] = [],
   totalGrossAnnual = 0
 ): WithholdingTracker {
-  const periods = payPeriodsPerYear > 0 ? payPeriodsPerYear : 26;
-
   // A single-earner household has no ambiguity, so every entry counts as theirs regardless of
-  // tagging — no need to make a one-person household tag anything.
+  // tagging — no need to make a one-person household tag anything. Each partner can have their
+  // own paycheck cadence (e.g. one biweekly, one semi-monthly), defaulting to biweekly (26).
   const byPerson: PersonWithholdingTracker[] = people.map((p) => {
+    const periods = p.payPeriodsPerYear && p.payPeriodsPerYear > 0 ? p.payPeriodsPerYear : 26;
     const share = totalGrossAnnual ? p.grossWithBonus / totalGrossAnnual : 1 / people.length;
     const federalLiability = annualFederalLiability * share;
     const stateLiability = annualStateLiability * share;
@@ -366,7 +365,7 @@ export function computeWithholdingTracker(
       projectedCombinedDelta: projectedFederalDelta + projectedStateDelta,
     };
   } else {
-    combined = withholdingPace(entries, periods, annualFederalLiability, annualStateLiability);
+    combined = withholdingPace(entries, 26, annualFederalLiability, annualStateLiability);
   }
 
   return { ...combined, byPerson, unassignedCount };
